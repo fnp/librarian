@@ -4,7 +4,8 @@
 import re
 from PIL import Image, ImageFont, ImageDraw, ImageFilter
 from io import BytesIO
-from librarian import get_resource, OutputFile, URLOpener
+from librarian import get_resource, OutputFile
+from librarian.fetcher import Fetcher
 
 
 class Metric:
@@ -60,7 +61,7 @@ class TextBox:
                 self.shadow_draw = ImageDraw.Draw(self.shadow_img)
         while text:
             line = text
-            line_width = self.draw.textsize(line, font=font)[0]
+            line_width = int(self.draw.textlength(line, font=font))
             while line_width > self.max_text_width:
                 parts = line.rsplit(' ', 1)
                 if len(parts) == 1:
@@ -71,7 +72,7 @@ class TextBox:
                 if len(line) > 2 and line[-2] == ' ':
                     line = line[:-2]
 
-                line_width = self.draw.textsize(line, font=font)[0]
+                line_width = int(self.draw.textlength(line, font=font))
             line = line.strip() + ' '
 
             if centering:
@@ -147,8 +148,10 @@ class Cover:
         'PNG': 'image/png',
         }
 
-    def __init__(self, book_info, format=None, width=None, height=None, cover_logo=None):
+    def __init__(self, book_info, format=None, width=None, height=None, cover_logo=None,
+                 fetcher=None):
         self.book_info = book_info
+        self.fetcher = fetcher or Fetcher()
 
         self.predesigned = False
         if book_info.cover_class == 'image':
@@ -322,9 +325,9 @@ class WLCover(Cover):
     }
 
     def __init__(self, book_info, format=None, width=None, height=None,
-                 bleed=0, cover_logo=None):
+                 bleed=0, cover_logo=None, fetcher=None):
         super(WLCover, self).__init__(book_info, format=format, width=width,
-                                      height=height)
+                                      height=height, fetcher=fetcher)
 
         self.slug = book_info.url.slug
         # Set box position.
@@ -346,22 +349,7 @@ class WLCover(Cover):
         self.bar_width += bleed
 
         if book_info.cover_url:
-            url = book_info.cover_url
-            bg_src = None
-            while True:
-                try:
-                    if bg_src is None:
-                        import requests
-                        bg_src = requests.get(url, timeout=5)
-                    self.background_img = BytesIO(bg_src.content)
-                    bg_src.close()
-                except Exception as e:
-                    bg_src = None
-                    print(e)
-                    import time
-                    time.sleep(1)
-                else:
-                    break
+            self.background_img = BytesIO(self.fetcher.fetch(book_info.cover_url))
 
     def get_variable_color(self, book_info):
         return self.epoch_colors.get(book_info.epoch, None)
@@ -559,14 +547,13 @@ class LogoWLCover(WLCover):
         self.gradient_logo_margin_right += self.bleed
 
         self.additional_cover_logos = [
-            BytesIO(URLOpener().open(cover_logo_url).read())
+            BytesIO(self.fetcher.fetch(cover_logo_url))
             for cover_logo_url in book_info.cover_logo_urls
         ]
         self.end_cover_logos = []
         if cover_logo:
-            self.additional_cover_logos.append(
-                    open(cover_logo, 'rb')
-                    )
+            # A path or a file object, both work with Image.open.
+            self.additional_cover_logos.append(cover_logo)
 
     @property
     def has_gradient_logos(self):

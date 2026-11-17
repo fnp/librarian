@@ -5,12 +5,11 @@ import io
 import os
 import re
 import copy
-import urllib.parse
-import urllib.request
 
 from lxml import etree
 from librarian import XHTMLNS, DCNS, ParseError, OutputFile
 from librarian import functions
+from librarian.fetcher import Fetcher
 from PIL import Image
 
 from lxml.etree import XMLSyntaxError, XSLTApplyError
@@ -47,7 +46,7 @@ def transform_abstrakt(abstrakt_element):
     return re.sub('</?blockquote[^>]*>', '', html)
 
 
-def add_image_sizes(tree, gallery_path, gallery_url, base_url):
+def add_image_sizes(tree, gallery_path, gallery_url, fetcher):
     widths = [360, 600, 1200, 1800, 2400]
     try:
         os.makedirs(gallery_path)
@@ -55,11 +54,7 @@ def add_image_sizes(tree, gallery_path, gallery_url, base_url):
         pass
 
     for i, ilustr in enumerate(tree.findall('//ilustr')):
-        rel_path = ilustr.attrib['src']
-        img_url = urllib.parse.urljoin(base_url, rel_path)
-
-        f = urllib.request.urlopen(img_url)
-        img = Image.open(f)
+        img = Image.open(io.BytesIO(fetcher.fetch(ilustr.attrib['src'])))
         ext = {'GIF': 'gif', 'PNG': 'png'}.get(img.format, 'jpg')
 
         srcset = []
@@ -89,15 +84,16 @@ def add_image_sizes(tree, gallery_path, gallery_url, base_url):
         ilustr.attrib['srcset'] = ", ".join(srcset)
         ilustr.attrib['src'] = largest_url
 
-        f.close()
 
-
-def transform(wldoc, stylesheet='legacy', options=None, flags=None, css=None, gallery_path='img/', gallery_url='img/', base_url='file://./'):
+def transform(wldoc, stylesheet='legacy', options=None, flags=None, css=None, gallery_path='img/', gallery_url='img/',
+              fetcher=None):
     """Transforms the WL document to XHTML.
 
     If output_filename is None, returns an XML,
     otherwise returns True if file has been written,False if it hasn't.
     File won't be written if it has no content.
+
+    fetcher: a librarian.fetcher.Fetcher for downloading images.
     """
     # Parse XSLT
     try:
@@ -132,7 +128,7 @@ def transform(wldoc, stylesheet='legacy', options=None, flags=None, css=None, ga
         except OSError:
             pass
 
-        add_image_sizes(document.edoc, gallery_path, gallery_url, base_url)
+        add_image_sizes(document.edoc, gallery_path, gallery_url, fetcher or Fetcher())
 
         css = (
             css

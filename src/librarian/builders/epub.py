@@ -10,6 +10,7 @@ from ebooklib import epub
 from lxml import etree
 from librarian import functions, OutputFile, get_resource, XHTMLNS
 from librarian.cover import make_cover
+from librarian.fetcher import Fetcher
 from librarian.embeds.mathml import MathML
 from librarian.fonts import strip_font
 
@@ -30,9 +31,9 @@ class Xhtml:
 class Builder:
     file_extension = None
 
-    def __init__(self, base_url=None, fundraising=None, cover=None):
-        self._base_url = base_url or 'file:///home/rczajka/for/fnp/librarian/temp~/maly/img/'
+    def __init__(self, fundraising=None, cover=None, fetcher=None):
         self.fundraising = fundraising
+        self.fetcher = fetcher or Fetcher()
         self.footnotes = etree.Element('div', id='footnotes')
         self.make_cover = cover or make_cover
 
@@ -62,15 +63,6 @@ class Builder:
     def forget_fragment(self, name):
         del self.cursors[name]
 
-    @property
-    def base_url(self):
-        if self._base_url is not None:
-            return self._base_url
-        else:
-            return 'https://wolnelektury.pl/media/book/pictures/{}/'.format(self.document.meta.url.slug)
-
-
-    # Base URL should be on Document level, not builder.
     def build(self, document, **kwargs):
         """Should return an OutputFile with the output."""
         raise NotImplementedError()
@@ -671,7 +663,7 @@ class EpubBuilder(Builder):
         cover_maker = self.make_cover
 
         cover_file = io.BytesIO()
-        cover = cover_maker(self.document.meta, width=600)
+        cover = cover_maker(self.document.meta, width=600, fetcher=self.fetcher)
         cover.save(cover_file)
         cover_name = 'cover.%s' % cover.ext()
 

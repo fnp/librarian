@@ -26,10 +26,6 @@ def main(*args, **kwargs):
     )
 
     # Specific 
-    parser.add_argument(
-        '-b', '--base-url', metavar="URL",
-        help="Base for relative URLs in documents (like image sources)"
-    )
 
     parser.add_argument(
         '--mp3',
@@ -61,6 +57,6 @@ def main(*args, **kwargs):
         "mp3": args.mp3,
     }
 
-    output = document.build(builder, base_url=args.base_url, **kwargs)
+    output = document.build(builder, **kwargs)
     with open(output_file_path, 'wb') as f:
         f.write(output.get_bytes())

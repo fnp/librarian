@@ -161,6 +161,7 @@
 \usepackage[overload]{textcase}
 \usepackage{scalefnt}
 \usepackage[colorlinks=true,linkcolor=black,setpagesize=false,urlcolor=black,xetex]{hyperref}
+\usepackage[maxfloats=53]{morefloats}
 
 %\ifsansfont
 %\renewcommand{\familydefault}{\sfdefault}

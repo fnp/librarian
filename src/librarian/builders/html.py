@@ -5,6 +5,7 @@ from urllib.request import urlopen
 from lxml import etree
 from librarian.html import add_anchors, add_table_of_contents, add_table_of_themes
 from librarian import OutputFile
+from librarian.fetcher import Fetcher
 
 
 class HtmlBuilder:
@@ -17,9 +18,8 @@ class HtmlBuilder:
     no_externalities = False
     orphans = True
 
-    def __init__(self, base_url=None):
-        self._base_url = base_url
-
+    def __init__(self, fetcher=None):
+        self.fetcher = fetcher or Fetcher()
         self.tree = text = etree.Element('div', **{'id': 'book-text'})
         self.header = etree.Element('h1')
 
@@ -35,13 +35,6 @@ class HtmlBuilder:
             'nota_red': self.nota_red,
         }
         self.current_cursors = [text]
-
-    @property
-    def base_url(self):
-        if self._base_url is not None:
-            return self._base_url
-        else:
-            return 'https://wolnelektury.pl/media/book/pictures/{}/'.format(self.document.meta.url.slug)
 
     @property
     def cursor(self):

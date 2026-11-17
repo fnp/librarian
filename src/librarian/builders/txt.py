@@ -88,7 +88,7 @@ class TxtBuilder:
         )
     }
 
-    def __init__(self, base_url=None):
+    def __init__(self):
         self.fragments = {
             None: TxtFragment(),
             'header': TxtFragment()

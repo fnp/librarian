@@ -2,8 +2,6 @@
 # Copyright © Fundacja Wolne Lektury. See NOTICE for more information.
 #
 import io
-import urllib.parse
-import urllib.request
 from PIL import Image
 from ..base import WLElement
 
@@ -17,15 +15,7 @@ class Ilustr(WLElement):
     EPUB_TAG = HTML_TAG = 'img'
 
     def get_html_attr(self, builder):
-        ## TODO: thumbnail.
-
-        url = urllib.parse.urljoin(
-            builder.base_url,
-            self.get('src')
-        )
-        
-        imgfile = urllib.request.urlopen(url)
-        img = Image.open(imgfile)
+        img = Image.open(io.BytesIO(builder.fetcher.fetch(self.get('src'))))
         th_format, ext, media_type = {
             'GIF': ('GIF', 'gif', 'image/gif'),
             'PNG': ('PNG', 'png', 'image/png'),
@@ -52,7 +42,6 @@ class Ilustr(WLElement):
                 th = th.convert('RGB')
             th.save(buffer, format=th_format)
 
-        imgfile.close()
         file_name = 'image%d.%s' % (
             builder.assign_image_number(),
             ext

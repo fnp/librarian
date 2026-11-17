@@ -16,8 +16,6 @@ import re
 from copy import deepcopy
 from subprocess import call, PIPE
 from itertools import chain
-import urllib.parse
-import urllib.request
 
 from PIL import Image
 from Texml.processor import process
@@ -29,6 +27,7 @@ from librarian.parser import WLDocument
 from librarian import ParseError, DCNS, get_resource, OutputFile, RDFNS
 from librarian import functions
 from librarian.cover import make_cover
+from librarian.fetcher import Fetcher
 from .sponsor import sponsor_logo
 
 
@@ -264,20 +263,21 @@ def package_available(package, args='', verbose=False):
     return p == 0
 
 
-def transform(wldoc, verbose=False, save_tex=None, morefloats=None,
-              cover=None, flags=None, customizations=None, base_url='file://./',
-              latex_dir=False, fundraising=None):
+def transform(wldoc, verbose=False, save_tex=None,
+              cover=None, flags=None, customizations=None,
+              latex_dir=False, fundraising=None, fetcher=None):
     """ produces a PDF file with XeLaTeX
 
     wldoc: a WLDocument
     verbose: prints all output from LaTeX
     save_tex: path to save the intermediary LaTeX file to
-    morefloats (old/new/none): force specific morefloats
     cover: a cover.Cover factory or True for default
     flags: less-advertising,
     customizations: user requested customizations regarding various
         formatting parameters (passed to wl LaTeX class)
+    fetcher: a librarian.fetcher.Fetcher for downloading images
     """
+    fetcher = fetcher or Fetcher()
 
     # Parse XSLT
     try:
@@ -288,7 +288,7 @@ def transform(wldoc, verbose=False, save_tex=None, morefloats=None,
         if cover:
             if cover is True:
                 cover = make_cover
-            bound_cover = cover(book_info, width=1200)
+            bound_cover = cover(book_info, width=1200, fetcher=fetcher)
             root.set('data-cover-width', str(bound_cover.width))
             root.set('data-cover-height', str(bound_cover.height))
             if bound_cover.uses_dc_cover:
@@ -299,12 +299,6 @@ def transform(wldoc, verbose=False, save_tex=None, morefloats=None,
         if flags:
             for flag in flags:
                 root.set('flag-' + flag, 'yes')
-
-        # check for LaTeX packages
-        if morefloats:
-            root.set('morefloats', morefloats.lower())
-        elif package_available('morefloats', 'maxfloats=19'):
-            root.set('morefloats', 'new')
 
         if customizations is None:
             customizations = []
@@ -349,12 +343,7 @@ def transform(wldoc, verbose=False, save_tex=None, morefloats=None,
         temp = mkdtemp('-wl2pdf')
 
         for i, ilustr in enumerate(document.edoc.findall('//ilustr')):
-            url = urllib.parse.urljoin(
-                base_url,
-                ilustr.get('src')
-            )
-            imgfile = urllib.request.urlopen(url)
-            img = Image.open(imgfile)
+            img = Image.open(io.BytesIO(fetcher.fetch(ilustr.get('src'))))
 
             th_format, ext, media_type = {
                 'GIF': ('GIF', 'gif', 'image/gif'),
@@ -370,8 +359,6 @@ def transform(wldoc, verbose=False, save_tex=None, morefloats=None,
             file_name = 'image%d.%s' % (i, ext)
             th.save(os.path.join(temp, file_name))
             ilustr.set('src', file_name)
-
-            imgfile.close()
 
         for sponsor in book_info.sponsors:
             ins = etree.Element("data-sponsor", name=sponsor)

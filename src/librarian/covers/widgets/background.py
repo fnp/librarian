@@ -2,8 +2,6 @@
 # Copyright © Fundacja Wolne Lektury. See NOTICE for more information.
 #
 import io
-import time
-from urllib.request import urlopen
 import PIL.Image
 from PIL import ImageOps
 from .base import Widget
@@ -19,13 +17,7 @@ class Background(Widget):
     def setup(self):
         self.img = None
         if self.cover.book_info.cover_url:
-            while True:
-                try:
-                    data = io.BytesIO(urlopen(self.cover.book_info.cover_url, timeout=3).read())
-                except:
-                    time.sleep(2)
-                else:
-                    break
+            data = io.BytesIO(self.cover.fetcher.fetch(self.cover.book_info.cover_url))
                 
             img = PIL.Image.open(data)
             img = ImageOps.exif_transpose(img)

@@ -17,10 +17,6 @@ class Book2Html(Book2Anything):
     ]
     transform_options = [
         Option('--css', dest='css'),
-        Option(
-            '-b', '--base-url', dest='base_url', metavar='URL',
-            help='specifies the base URL for relative image references'
-        ),
     ]
     parser_options = [
         Option('-i', '--ignore-dublin-core', dest='parse_dublincore', 

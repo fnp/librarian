@@ -6,9 +6,7 @@ import os
 import re
 import shutil
 from tempfile import NamedTemporaryFile
-import urllib
 from lxml import etree
-from urllib.request import FancyURLopener
 from .util import makedirs
 
 # Compatibility imports.
@@ -174,10 +172,3 @@ class OutputFile:
         dirname = os.path.dirname(os.path.abspath(path))
         makedirs(dirname)
         shutil.copy(self.get_filename(), path)
-
-
-class URLOpener(FancyURLopener):
-    version = 'WL Librarian (http://github.com/fnp/librarian)'
-
-
-urllib._urlopener = URLOpener()
