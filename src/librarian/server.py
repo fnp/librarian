@@ -3,15 +3,14 @@
 #
 """HTTP service building ebooks from WL documents.
 
-    POST /build/<format>    multipart body: `doc` files, `options` (JSON)
+    POST /build/<format>    multipart body: `doc` and `part` files, `options` (JSON)
     GET  /version           builder version
     GET  /health
 
-Each `doc` is a WLXML document named `<slug>.xml`: the main document
-and all its descendants. The main document's slug is given in the
-`main` option. Images and covers are not included: they are downloaded
-from the absolute URLs in the documents, and only from
-LIBRARIAN_SERVER_ALLOWED_HOSTS (see librarian.fetcher).
+`doc` is the WLXML document to build, and each `part` is one of its
+descendants; files are named `<slug>.xml`. Images and covers are not
+included: they are downloaded from the absolute URLs in the documents,
+and only from LIBRARIAN_SERVER_ALLOWED_HOSTS (see librarian.fetcher).
 
 Configuration (environment variables):
     LIBRARIAN_SERVER_TOKENS         whitespace-separated access tokens
@@ -66,13 +65,16 @@ def get_version():
 
 # Documents.
 
-def save_docs(docs, target_dir):
-    """Saves the uploaded documents as <slug>.xml files in target_dir."""
-    if not docs:
-        raise BadRequest('No documents.')
-    if len(docs) > MAX_DOCS:
-        raise BadRequest('Too many documents.')
-    for doc in docs:
+def save_docs(docs, parts, target_dir):
+    """Saves the uploaded documents as <slug>.xml files in target_dir.
+
+    Returns the main document's slug.
+    """
+    if len(docs) != 1:
+        raise BadRequest('Exactly one doc is required.')
+    if len(parts) >= MAX_DOCS:
+        raise BadRequest('Too many parts.')
+    for doc in docs + parts:
         name = doc.filename or ''
         if not (name.endswith('.xml') and SLUG_RE.match(name[:-4])):
             raise BadRequest('Invalid document name: %s' % name)
@@ -80,22 +82,7 @@ def save_docs(docs, target_dir):
         if os.path.exists(path):
             raise BadRequest('Duplicate document: %s' % name)
         doc.save(path)
-
-
-def check_xml(xml_dir):
-    """Rejects documents with DTDs, which could include local files.
-
-    URLs are checked when downloading, by the Fetcher.
-    """
-    # Don't resolve any entities, local files included.
-    parser = etree.XMLParser(resolve_entities=False, no_network=True)
-    for name in sorted(os.listdir(xml_dir)):
-        try:
-            tree = etree.parse(os.path.join(xml_dir, name), parser=parser)
-        except etree.XMLSyntaxError as e:
-            raise BuildError('%s: %s' % (name, e))
-        if tree.docinfo.internalDTD is not None:
-            raise BuildError('%s: DTDs are not allowed.' % name)
+    return docs[0].filename[:-4]
 
 
 # Options.
@@ -103,8 +90,6 @@ def check_xml(xml_dir):
 def validate_options(options, allowed):
     if not isinstance(options, dict):
         raise BadRequest('Options must be an object.')
-    if 'main' not in options:
-        raise BadRequest('No main option.')
     unknown = set(options) - set(allowed)
     if unknown:
         raise BadRequest('Unknown options: %s' % ', '.join(sorted(unknown)))
@@ -112,10 +97,6 @@ def validate_options(options, allowed):
         if not allowed[key](value):
             raise BadRequest('Invalid value for option %s.' % key)
     return options
-
-
-def is_slug(value):
-    return isinstance(value, str) and SLUG_RE.match(value)
 
 
 def is_str(value):
@@ -137,7 +118,6 @@ def is_cover_class(value):
 
 
 COMMON_OPTIONS = {
-    'main': is_slug,
     'meta': is_meta,
     'cover_logo': is_str,
     'fundraising': is_str_list,
@@ -159,10 +139,10 @@ def make_cover_factory(options, logo):
     return make
 
 
-def build_pdf(xml_dir, options, logo, fetcher):
+def build_pdf(xml_dir, main, options, logo, fetcher):
     from librarian.parser import WLDocument
     doc = WLDocument.from_file(
-        os.path.join(xml_dir, options['main'] + '.xml'),
+        os.path.join(xml_dir, main + '.xml'),
         provider=DirDocProvider(xml_dir),
         meta_fallbacks=options.get('meta') or None,
     )
@@ -175,10 +155,10 @@ def build_pdf(xml_dir, options, logo, fetcher):
 
 
 def builder2(builder_class):
-    def build(xml_dir, options, logo, fetcher):
+    def build(xml_dir, main, options, logo, fetcher):
         from librarian.document import WLDocument
         doc = WLDocument(
-            filename=os.path.join(xml_dir, options['main'] + '.xml'),
+            filename=os.path.join(xml_dir, main + '.xml'),
             provider=DirDocProvider(xml_dir),
         )
         doc.meta.update(options.get('meta') or {})
@@ -203,7 +183,8 @@ def get_formats():
     }
 
 
-def build(fmt, docs, options, fetcher):
+def build(fmt, docs, parts, options, fetcher):
+    """Returns (content, content type, main document's slug)."""
     formats = get_formats()
     if fmt not in formats:
         abort(404)
@@ -212,26 +193,26 @@ def build(fmt, docs, options, fetcher):
 
     xml_dir = tempfile.mkdtemp(prefix='librarian-server-')
     try:
-        save_docs(docs, xml_dir)
-        if not os.path.exists(os.path.join(xml_dir, options['main'] + '.xml')):
-            raise BadRequest('Main document %s.xml not sent.' % options['main'])
-        check_xml(xml_dir)
+        main = save_docs(docs, parts, xml_dir)
 
         try:
             logo = None
             if options.get('cover_logo'):
                 logo = fetcher.fetch(options['cover_logo'])
-            output = builder(xml_dir, options, logo, fetcher)
+            output = builder(xml_dir, main, options, logo, fetcher)
         except FileNotFoundError as e:
             # DirDocProvider couldn't find a descendant.
             raise BuildError('Document not sent: %s' % os.path.basename(
                 e.filename or ''))
+        except etree.XMLSyntaxError as e:
+            # The old API (PDF) reports it as ParseError, the new one doesn't.
+            raise BuildError(str(e))
         except UnicodeException as e:
             raise BuildError(str(e), getattr(e, 'log', None))
         except subprocess.CalledProcessError as e:
             # ebook-convert for MOBI.
             raise BuildError(str(e))
-        return output.get_bytes(), content_type
+        return output.get_bytes(), content_type, main
     finally:
         shutil.rmtree(xml_dir, ignore_errors=True)
 
@@ -273,8 +254,9 @@ def create_app():
             return jsonify(error='Invalid options JSON.'), 400
 
         try:
-            content, content_type = build(
-                fmt, request.files.getlist('doc'), options, fetcher)
+            content, content_type, main = build(
+                fmt, request.files.getlist('doc'), request.files.getlist('part'),
+                options, fetcher)
         except BadRequest as e:
             return jsonify(error=str(e)), 400
         except BuildError as e:
@@ -283,6 +265,7 @@ def create_app():
 
         response = Response(content, content_type=content_type)
         response.headers['X-Builder-Version'] = version
+        response.headers['Content-Disposition'] = 'attachment; filename="%s.%s"' % (main, fmt)
         return response
 
     return app

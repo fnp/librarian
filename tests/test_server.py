@@ -52,17 +52,22 @@ class ServerTestBase(unittest.TestCase):
         with mock.patch.dict(os.environ, env):
             self.client = create_app().test_client()
 
-    def post(self, fmt='epub', docs=None, options=None, main='poezye', token=TOKEN):
-        """Posts docs ({slug: content} or [(filename, content)]) for building."""
+    def post(self, fmt='epub', docs=None, options=None, token=TOKEN):
+        """Posts documents for building.
+
+        docs is {slug: content}, with the main document first,
+        or [(field, filename, content)].
+        """
         if docs is None:
             docs = default_docs()
         if isinstance(docs, dict):
-            docs = [('%s.xml' % slug, content) for slug, content in docs.items()]
-        options = dict({'main': main} if main else {}, **(options or {}))
-        data = {
-            'doc': [(io.BytesIO(content), name) for name, content in docs],
-            'options': json.dumps(options),
-        }
+            docs = [
+                ('part' if i else 'doc', '%s.xml' % slug, content)
+                for i, (slug, content) in enumerate(docs.items())
+            ]
+        data = {'options': json.dumps(options or {})}
+        for field, name, content in docs:
+            data.setdefault(field, []).append((io.BytesIO(content), name))
         headers = {'Authorization': 'Bearer ' + token} if token else {}
         return self.client.post('/build/' + fmt, data=data, headers=headers)
 
@@ -98,6 +103,13 @@ class ServerTests(ServerTestBase):
     def test_unknown_format(self):
         self.assertEqual(self.post('docx').status_code, 404)
 
+    def test_filename(self):
+        response = self.post('epub')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            response.headers['Content-Disposition'],
+            'attachment; filename="poezye.epub"')
+
     def test_build_epub(self):
         response = self.post('epub')
         self.assertEqual(response.status_code, 200, response.data)
@@ -115,21 +127,29 @@ class ServerTests(ServerTestBase):
         self.assert_error(response, 422, 'miedzy-nami-nic-nie-bylo')
 
     def test_bad_docs(self):
-        self.assert_error(self.post(docs={}), 400, 'No documents')
         poezye = read_fixture('asnyk_zbior.xml')
+        self.assert_error(self.post(docs={}), 400, 'Exactly one doc')
+        self.assert_error(
+            self.post(docs=[('part', 'poezye.xml', poezye)]), 400, 'Exactly one doc')
+        self.assert_error(
+            self.post(docs=[('doc', 'poezye.xml', poezye), ('doc', 'x.xml', poezye)]),
+            400, 'Exactly one doc')
         for name in ('../evil.xml', 'poezye.txt', 'Poezye.xml', ''):
             with self.subTest(name=name):
                 self.assert_error(
-                    self.post(docs=[('poezye.xml', poezye), (name, b'')]),
+                    self.post(docs=[('doc', 'poezye.xml', poezye), ('part', name, b'')]),
                     400, 'Invalid document name')
         self.assert_error(
-            self.post(docs=[('poezye.xml', poezye), ('poezye.xml', poezye)]),
+            self.post(docs=[('doc', 'poezye.xml', poezye), ('part', 'poezye.xml', poezye)]),
             400, 'Duplicate')
-        self.assert_error(self.post(main='nope'), 400, 'not sent')
+
+    def test_bad_xml(self):
+        for fmt in ('epub', 'pdf'):
+            with self.subTest(fmt=fmt):
+                self.assertEqual(
+                    self.post(fmt, docs={'poezye': b'<utwor>'}).status_code, 422)
 
     def test_bad_options(self):
-        self.assert_error(self.post(main=None), 400, 'No main')
-        self.assert_error(self.post(main='../x'), 400, 'main')
         self.assert_error(self.post(options={'nope': 1}), 400, 'Unknown options')
         self.assert_error(self.post(options={'cover_class': 'nope'}), 400, 'cover_class')
         self.assert_error(self.post(options={'meta': {'title': 'x'}}), 400, 'meta')
@@ -141,13 +161,12 @@ class ServerTests(ServerTestBase):
             self.post('epub', options={'customizations': []}), 400, 'Unknown options')
 
     def test_url_policy(self):
-        main = 'miedzy-nami-nic-nie-bylo'
         self.assert_error(
-            self.post(docs=self.with_ilustr('obrazek.png'), main=main), 422, 'not allowed')
+            self.post(docs=self.with_ilustr('obrazek.png')), 422, 'not allowed')
         self.assert_error(
-            self.post(docs=self.with_ilustr('file:///etc/passwd'), main=main), 422, 'not allowed')
+            self.post(docs=self.with_ilustr('file:///etc/passwd')), 422, 'not allowed')
         self.assert_error(
-            self.post(docs=self.with_ilustr('https://evil.com/a.png'), main=main), 422, 'not allowed')
+            self.post(docs=self.with_ilustr('https://evil.com/a.png')), 422, 'not allowed')
         self.assert_error(
             self.post(options={'meta': {'cover_url': 'https://evil.com/c.jpg'}}),
             422, 'not allowed')
@@ -156,19 +175,27 @@ class ServerTests(ServerTestBase):
             422, 'not allowed')
         self.assert_error(
             self.post(
-                docs=self.with_cover_logo_url('https://evil.com/c.jpg'), main=main,
+                docs=self.with_cover_logo_url('https://evil.com/c.jpg'),
                 options={'cover_class': 'legacy'}),
             422, 'not allowed')
 
-    def test_no_dtd(self):
-        main = (
-            b'<?xml version="1.0"?>\n'
-            b'<!DOCTYPE utwor [<!ENTITY x SYSTEM "file:///etc/passwd">]>\n'
-        ) + read_fixture('miedzy-nami-nic-nie-bylo.xml').split(b'?>', 1)[1].replace(
-            b'</liryka_lp>', b'<strofa>&x;</strofa></liryka_lp>')
-        response = self.post(
-            docs={'miedzy-nami-nic-nie-bylo': main}, main='miedzy-nami-nic-nie-bylo')
-        self.assert_error(response, 422, 'DTD')
+    def test_no_external_entities(self):
+        # lxml doesn't load external entities, so local files can't leak.
+        with tempfile.NamedTemporaryFile(suffix='.txt') as secret:
+            secret.write(b'SECRET-MARKER')
+            secret.flush()
+            main = (
+                b'<?xml version="1.0"?>\n'
+                b'<!DOCTYPE utwor [<!ENTITY x SYSTEM "file://%s">]>\n'
+                % secret.name.encode('utf-8')
+            ) + read_fixture('miedzy-nami-nic-nie-bylo.xml').split(b'?>', 1)[1].replace(
+                b'</liryka_lp>', b'<strofa>&x;</strofa></liryka_lp>')
+            response = self.post(docs={'miedzy-nami-nic-nie-bylo': main})
+        content = response.data
+        if response.status_code == 200:
+            with zipfile.ZipFile(io.BytesIO(response.data)) as z:
+                content = b''.join(z.read(n) for n in z.namelist())
+        self.assertNotIn(b'SECRET-MARKER', content)
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -197,7 +224,7 @@ class ServerFetchTests(ServerTestBase):
 
     def test_build_epub_with_image(self):
         response = self.post(
-            'epub', self.with_ilustr(self.url + 'a.png'), main='miedzy-nami-nic-nie-bylo')
+            'epub', self.with_ilustr(self.url + 'a.png'))
         self.assertEqual(response.status_code, 200, response.data)
         with zipfile.ZipFile(io.BytesIO(response.data)) as z:
             images = [n for n in z.namelist() if n.endswith(('.png', '.jpg'))]
@@ -206,14 +233,13 @@ class ServerFetchTests(ServerTestBase):
     def test_missing_image(self):
         with mock.patch('time.sleep'):
             response = self.post(
-                'epub', self.with_ilustr(self.url + 'missing.png'),
-                main='miedzy-nami-nic-nie-bylo')
+                'epub', self.with_ilustr(self.url + 'missing.png'))
         self.assert_error(response, 422, '404')
 
     @unittest.skipUnless(shutil.which('xelatex'), 'xelatex not installed')
     def test_build_pdf_with_image(self):
         response = self.post(
-            'pdf', self.with_ilustr(self.url + 'a.png'), main='miedzy-nami-nic-nie-bylo',
+            'pdf', self.with_ilustr(self.url + 'a.png'),
             options={'customizations': ['notoc']})
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.content_type, 'application/pdf')
