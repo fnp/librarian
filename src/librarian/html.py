@@ -53,7 +53,7 @@ def add_image_sizes(tree, gallery_path, gallery_url, fetcher):
     except:
         pass
 
-    for i, ilustr in enumerate(tree.findall('//ilustr')):
+    for i, ilustr in enumerate(tree.findall('.//ilustr')):
         img = Image.open(io.BytesIO(fetcher.fetch(ilustr.attrib['src'])))
         ext = {'GIF': 'gif', 'PNG': 'png'}.get(img.format, 'jpg')
 
@@ -108,7 +108,7 @@ def transform(wldoc, stylesheet='legacy', options=None, flags=None, css=None, ga
             for flag in flags:
                 document.edoc.getroot().set(flag, 'yes')
 
-        ltag = document.edoc.find('//' + DCNS('language'))
+        ltag = document.edoc.find('.//' + DCNS('language'))
         if ltag is not None:
             lang = functions.lang_code_3to2(ltag.text)
         else:
@@ -443,7 +443,7 @@ def extract_annotations(html_path):
 
     parser = etree.HTMLParser(encoding='utf-8')
     tree = etree.parse(html_path, parser)
-    footnotes = tree.find('//*[@id="footnotes"]')
+    footnotes = tree.find('.//*[@id="footnotes"]')
     re_qualifier = re.compile(r'[^\u2014]+\s+\(([^\)]+)\)\s+\u2014')
     if footnotes is not None:
         for footnote in footnotes.findall('div'):

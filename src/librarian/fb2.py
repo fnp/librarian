@@ -23,7 +23,7 @@ def sectionify(tree):
 
     # We can assume there are just subelements an no text at section level.
     for level, section_name in reversed(list(enumerate(sections))):
-        for header in tree.findall('//' + section_name):
+        for header in tree.findall('.//' + section_name):
             section = header.makeelement("_section")
             header.addprevious(section)
             section.append(header)

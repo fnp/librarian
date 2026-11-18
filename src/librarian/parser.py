@@ -200,13 +200,13 @@ class WLDocument:
 
     def fix_pa_akap(self):
         for pa in ('pa','pe','pr','pt', 'ptrad'):
-            for akap in self.edoc.findall(f'//{pa}/akap'):
+            for akap in self.edoc.findall(f'.//{pa}/akap'):
                 akap.getparent().set('blocks', 'true')
                 if not akap.getparent().index(akap):
                     akap.set('inline', 'true')
             
     def hebr_protect(self):
-        for s in self.edoc.findall('//slowo_obce'):
+        for s in self.edoc.findall('.//slowo_obce'):
             if not s.text and len(s) == 1 and s[0].tag == 'slowo_obce':
                 continue
             if re.match(r'^[\s\u0590-\u05ff]+$', s.text or ''):

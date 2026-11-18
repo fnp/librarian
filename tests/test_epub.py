@@ -26,7 +26,7 @@ class EpubTests(unittest.TestCase):
         last = zipf.open('EPUB/last.xhtml')
         tree = html.parse(last)
         editors_attribution = False
-        for par in tree.findall("//p"):
+        for par in tree.findall(".//p"):
             if par.text.startswith('Opracowanie redakcyjne i przypisy:'):
                 editors_attribution = True
                 self.assertEqual(

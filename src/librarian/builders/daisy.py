@@ -159,7 +159,7 @@ class DaisyBuilder:
                 tree = etree.parse(f)
             populate(tree.getroot(), context)
 
-            seq = tree.find('//seq')
+            seq = tree.find('.//seq')
             for si, item in enumerate(sync):
                 par = etree.SubElement(seq, 'par', id="par%06d" % (si + 1), endsync="last")
                 etree.SubElement(

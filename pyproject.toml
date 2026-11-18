@@ -14,6 +14,13 @@ maintainers = [
 ]
 dynamic = ["dependencies"]
 
+[project.optional-dependencies]
+# HTTP build service, see librarian.server.
+server = [
+    "Flask>=2.2",
+    "gunicorn",
+]
+
 [project.urls]
 Homepage = "http://github.com/fnp/librarian"
 

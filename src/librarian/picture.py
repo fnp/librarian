@@ -193,8 +193,8 @@ class WLPicture:
         and their metadata.
         """
         # omg no support for //sem[(@type='theme') or (@type='object')] ?
-        for part in list(self.edoc.iterfind("//sem[@type='theme']")) +\
-                list(self.edoc.iterfind("//sem[@type='object']")):
+        for part in list(self.edoc.iterfind(".//sem[@type='theme']")) +\
+                list(self.edoc.iterfind(".//sem[@type='object']")):
             pd = {'type': part.get('type')}
 
             coords = self.get_sem_coords(part)
@@ -220,7 +220,7 @@ class WLPicture:
             yield pd
 
     def load_frame_info(self):
-        k = self.edoc.find("//sem[@object='kadr']")
+        k = self.edoc.find(".//sem[@object='kadr']")
 
         if k is not None:
             clip = self.get_sem_coords(k)
@@ -230,7 +230,7 @@ class WLPicture:
             self.edoc.getroot().append(frm)
             k.getparent().remove(k)
         else:
-            frm = self.edoc.find("//sem[@type='frame']")
+            frm = self.edoc.find(".//sem[@type='frame']")
             if frm:
                 self.frame = self.get_sem_coords(frm)
             else:

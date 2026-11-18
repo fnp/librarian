@@ -206,10 +206,10 @@ class EpubBuilder(Builder):
         # i „dzieło nadrzędne”
         # wcześniej mogło być dzieło nadrzędne,
 
-        e = self.document.tree.find('//autor_utworu')
+        e = self.document.tree.find('.//autor_utworu')
         if e is not None:
             etree.SubElement(tp, 'h2', **{'class': 'author'}).text = e.raw_printable_text(self)
-        e = self.document.tree.find('//nazwa_utworu')
+        e = self.document.tree.find('.//nazwa_utworu')
         if e is not None:
             etree.SubElement(tp, 'h1', **{'class': 'title'}).text = e.raw_printable_text(self)
 

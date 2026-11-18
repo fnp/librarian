@@ -161,7 +161,7 @@ def hack_motifs(doc):
     Moves motifs in stanzas from first verse to second and from next
     to last to last, then inserts negative vspace before them.
     """
-    for motif in doc.findall('//strofa//motyw'):
+    for motif in doc.findall('.//strofa//motyw'):
         # find relevant verse-level tag
         verse, stanza = motif, motif.getparent()
         while stanza is not None and stanza.tag != 'strofa':
@@ -342,7 +342,7 @@ def transform(wldoc, verbose=False, save_tex=None,
         # TeXML -> LaTeX
         temp = mkdtemp('-wl2pdf')
 
-        for i, ilustr in enumerate(document.edoc.findall('//ilustr')):
+        for i, ilustr in enumerate(document.edoc.findall('.//ilustr')):
             img = Image.open(io.BytesIO(fetcher.fetch(ilustr.get('src'))))
 
             th_format, ext, media_type = {
@@ -403,21 +403,29 @@ def transform(wldoc, verbose=False, save_tex=None,
             cwd = None
         os.chdir(temp)
 
-        # some things work better when compiled twice
-        # (table of contents, [line numbers - disabled])
-        for run in range(2):
-            if verbose:
-                p = call(['xelatex', tex_path])
-            else:
-                p = call(
-                    ['xelatex', '-interaction=batchmode', tex_path],
-                    stdout=PIPE, stderr=PIPE
-                )
-            if p:
-                raise ParseError("Error parsing .tex file")
-
-        if cwd is not None:
-            os.chdir(cwd)
+        try:
+            # some things work better when compiled twice
+            # (table of contents, [line numbers - disabled])
+            for run in range(2):
+                if verbose:
+                    p = call(['xelatex', tex_path])
+                else:
+                    p = call(
+                        ['xelatex', '-interaction=batchmode', tex_path],
+                        stdout=PIPE, stderr=PIPE
+                    )
+                if p:
+                    error = ParseError("Error parsing .tex file")
+                    try:
+                        with open(os.path.join(temp, 'doc.log'), 'rb') as f:
+                            error.log = f.read()[-10000:].decode('utf-8', 'replace')
+                    except OSError:
+                        pass
+                    shutil.rmtree(temp)
+                    raise error
+        finally:
+            if cwd is not None:
+                os.chdir(cwd)
 
         output_file = NamedTemporaryFile(prefix='librarian', suffix='.pdf',
                                          delete=False)
