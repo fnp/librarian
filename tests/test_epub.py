@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from zipfile import ZipFile
 from ebooklib import epub
-from lxml import html
+from lxml import etree, html
 from librarian import DirDocProvider
 from librarian.builders import EpubBuilder
 from librarian.document import WLDocument
@@ -58,9 +58,15 @@ class EpubTests(unittest.TestCase):
         DC = "http://purl.org/dc/elements/1.1/"
         OPF = "http://www.idpf.org/2007/opf"
 
+        # Check the OPF directly: ebooklib 0.20's reader files every
+        # <meta name="..."> under 'meta' instead of its name.
+        opf = etree.parse(zipf.open('EPUB/content.opf'))
         self.assertEqual(
-            book.get_metadata(OPF, "cover"),
-            [(None, {'name': 'cover', 'content': 'cover-img'})]
+            [
+                dict(m.attrib) for m in opf.iterfind(
+                    '{%s}metadata/{%s}meta[@name="cover"]' % (OPF, OPF))
+            ],
+            [{'name': 'cover', 'content': 'cover-img'}]
         )
         self.assertEqual(
             book.get_metadata(DC, "title"),
